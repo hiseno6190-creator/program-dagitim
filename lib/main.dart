@@ -7,6 +7,7 @@ import 'package:excel/excel.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:flutter_contacts/flutter_contacts.dart';
 
 void main() {
   runApp(const ProgramDagitimApp());
@@ -76,11 +77,13 @@ class _HomePageState extends State<HomePage> {
   static const String fileNameKey = 'saved_file_name';
   static const String warningsKey = 'saved_warnings';
   static const String excelPathKey = 'saved_excel_path';
+  static const String contactMappingsKey = 'teacher_contact_mappings';
 
   String? selectedFileName;
   String? savedExcelPath;
 
   List<TeacherInfo> teachers = [];
+  Map<String, dynamic> contactMappings = {};
   List<String> warnings = [];
 
   bool isLoading = false;
@@ -103,6 +106,14 @@ class _HomePageState extends State<HomePage> {
       final savedFileName = prefs.getString(fileNameKey);
       final savedWarnings = prefs.getStringList(warningsKey);
       final excelPath = prefs.getString(excelPathKey);
+      final savedMappings = prefs.getString(contactMappingsKey);
+Map<String, dynamic> loadedMappings = {};
+
+if (savedMappings != null) {
+  loadedMappings = Map<String, dynamic>.from(
+    jsonDecode(savedMappings),
+  );
+}
 
       List<TeacherInfo> loadedTeachers = [];
 
@@ -128,6 +139,7 @@ class _HomePageState extends State<HomePage> {
 
       setState(() {
         teachers = loadedTeachers;
+        contactMappings = loadedMappings;
         selectedFileName = savedFileName;
         warnings = savedWarnings ?? [];
         savedExcelPath = excelPath;
@@ -285,6 +297,66 @@ Future<void> shareTeacherProgram(TeacherInfo teacher) async {
     );
   }
 }
+    Future<void> chooseContactForTeacher(TeacherInfo teacher) async {
+    try {
+      final Contact? picked =
+          await FlutterContacts.native.showPicker(
+        properties: {ContactProperty.phone},
+      );
+
+      if (picked == null) return;
+
+      final phone = picked.phones.isNotEmpty
+          ? picked.phones.first.number
+          : '';
+
+      if (phone.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Seçilen kişinin telefon numarası bulunamadı.'),
+          ),
+        );
+        return;
+      }
+
+      final newMapping = {
+        'contactId': picked.id,
+        'displayName': picked.displayName,
+        'phone': phone,
+      };
+
+      final updatedMappings = Map<String, dynamic>.from(contactMappings);
+      updatedMappings[teacher.name] = newMapping;
+
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        contactMappingsKey,
+        jsonEncode(updatedMappings),
+      );
+
+      if (!mounted) return;
+
+      setState(() {
+        contactMappings = updatedMappings;
+      });
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            '${teacher.name} için ${picked.displayName} eşleştirildi.',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Rehber açılamadı: $e'),
+        ),
+      );
+    }
+    }
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -491,6 +563,7 @@ Future<void> shareTeacherProgram(TeacherInfo teacher) async {
                     ...teachers.asMap().entries.map((entry) {
                       final index = entry.key;
                       final teacher = entry.value;
+                      final mapping = contactMappings[teacher.name] as Map<String, dynamic>?;
 
                       return Card(
                         color: Colors.white,
@@ -516,19 +589,37 @@ Future<void> shareTeacherProgram(TeacherInfo teacher) async {
                               ),
                             ),
                           ),
+                          subtitle: mapping == null
+    ? const Text('Telefon rehberi eşleştirilmedi')
+    : Text('${mapping['displayName']} • ${mapping['phone']}'),
                           title: Text(
                             teacher.name,
                             style: const TextStyle(
                               fontWeight: FontWeight.w600,
                             ),
                           ),
-                          trailing: Text(
-                            '${teacher.lessonCount} ders',
-                            style: const TextStyle(
-                              color: Color(0xFF087EBC),
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
+                          trailing: Row(
+  mainAxisSize: MainAxisSize.min,
+  children: [
+    Text(
+      '${teacher.lessonCount} ders',
+      style: const TextStyle(
+        color: Color(0xFF087EBC),
+        fontWeight: FontWeight.bold,
+      ),
+    ),
+    IconButton(
+      icon: const Icon(
+        Icons.contact_phone_outlined,
+        color: Color(0xFF087EBC),
+      ),
+      tooltip: 'Rehberden kişi seç',
+      onPressed: isLoading
+          ? null
+          : () => chooseContactForTeacher(teacher),
+    ),
+  ],
+),
                         ),
                       );
                     }),
