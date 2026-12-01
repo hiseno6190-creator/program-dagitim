@@ -27,6 +27,28 @@ jobs:
       - name: Android projesini hazirla
         run: flutter create --platforms=android --org tr.k12.programdagitim .
 
+      - name: Rehber iznini ekle
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          path = Path("android/app/src/main/AndroidManifest.xml")
+          content = path.read_text()
+
+          permission = '<uses-permission android:name="android.permission.READ_CONTACTS"/>'
+
+          if permission not in content:
+              content = re.sub(
+                  r'(<manifest\b[^>]*>)',
+                  r'\1\n    ' + permission,
+                  content,
+                  count=1
+              )
+
+          path.write_text(content)
+          PY
+
       - name: Paketleri yukle
         run: flutter pub get
 
@@ -42,4 +64,3 @@ jobs:
           name: program-dagitim-apk
           path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
-          
