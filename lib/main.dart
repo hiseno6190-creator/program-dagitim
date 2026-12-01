@@ -144,7 +144,7 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
-  Future<void> saveData(
+  Future<String> saveData(
     List<TeacherInfo> newTeachers,
     String fileName,
     List<String> newWarnings,
@@ -171,6 +171,7 @@ class _HomePageState extends State<HomePage> {
     await prefs.setString(fileNameKey, fileName);
     await prefs.setStringList(warningsKey, newWarnings);
     await prefs.setString(excelPathKey, excelFile.path);
+    return excelFile.path;
   }
 
   Future<void> selectExcelFile() async {
@@ -209,7 +210,7 @@ class _HomePageState extends State<HomePage> {
         );
       }
 
-      await saveData(
+      final savedPath = await saveData(
         parsed.teachers,
         file.name,
         parsed.warnings,
@@ -221,6 +222,7 @@ class _HomePageState extends State<HomePage> {
       setState(() {
         teachers = parsed.teachers;
         selectedFileName = file.name;
+        savedExcelPath = savedPath;
         warnings = parsed.warnings;
         sourceFileAvailable = true;
         isLoading = false;
