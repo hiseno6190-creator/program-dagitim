@@ -6,6 +6,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:excel/excel.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
 
 void main() {
   runApp(const ProgramDagitimApp());
@@ -242,7 +243,46 @@ class _HomePageState extends State<HomePage> {
       });
     }
   }
+Future<void> shareTeacherProgram(TeacherInfo teacher) async {
+  try {
+    if (savedExcelPath == null ||
+        !await File(savedExcelPath!).exists()) {
+      throw Exception('Ana Excel dosyası bulunamadı. Yeniden yükleyin.');
+    }
 
+    final originalBytes = await File(savedExcelPath!).readAsBytes();
+
+    final outputBytes = TimetableReader.createTeacherWorkbook(
+      originalBytes,
+      teacher.name,
+    );
+
+    final directory = await getTemporaryDirectory();
+    final safeName = teacher.name.replaceAll(
+      RegExp(r'[\\/:*?"<>|]'),
+      '_',
+    );
+
+    final outputFile = File(
+      '${directory.path}/$safeName_Ders_Programi.xlsx',
+    );
+
+    await outputFile.writeAsBytes(outputBytes, flush: true);
+
+    await SharePlus.instance.share(
+      ShareParams(
+        files: [XFile(outputFile.path)],
+        text: '${teacher.name} ders programı',
+      ),
+    );
+  } catch (e) {
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Paylaşım hazırlanamadı: $e')),
+    );
+  }
+}
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -503,6 +543,76 @@ class _HomePageState extends State<HomePage> {
 }
 
 class TimetableReader {
+    static List<int> createTeacherWorkbook(
+    List<int> bytes,
+    String teacherName,
+  ) {
+    final sourceWorkbook = Excel.decodeBytes(bytes);
+    final wantedName = normalize(teacherName);
+
+    List<List<Data?>>? selectedRows;
+
+    for (final sheetName in sourceWorkbook.tables.keys) {
+      final sheet = sourceWorkbook.tables[sheetName];
+      if (sheet == null) continue;
+
+      final rows = sheet.rows;
+      final starts = <int>[];
+
+      for (int i = 0; i < rows.length; i++) {
+        if (isTeacherStart(rows[i])) {
+          starts.add(i);
+        }
+      }
+
+      for (int s = 0; s < starts.length; s++) {
+        final start = starts[s];
+        final end = s + 1 < starts.length
+            ? starts[s + 1]
+            : rows.length;
+
+        final name = findTeacherName(rows, start, end);
+
+        if (normalize(name) == wantedName) {
+          selectedRows = rows.sublist(start, end);
+          break;
+        }
+      }
+
+      if (selectedRows != null) break;
+    }
+
+    if (selectedRows == null || selectedRows.isEmpty) {
+      throw Exception('Öğretmenin programı bulunamadı.');
+    }
+
+    final outputWorkbook = Excel.createExcel();
+    outputWorkbook.rename('Sheet1', 'Ders Programı');
+    final outputSheet = outputWorkbook['Ders Programı'];
+
+    for (int r = 0; r < selectedRows.length; r++) {
+      for (int c = 0; c < selectedRows[r].length; c++) {
+        final cell = selectedRows[r][c];
+
+        if (cell == null || cell.value == null) continue;
+
+        outputSheet
+            .cell(CellIndex.indexByColumnRow(
+              columnIndex: c,
+              rowIndex: r,
+            ))
+            .value = cell.value;
+      }
+    }
+
+    final result = outputWorkbook.encode();
+
+    if (result == null || result.isEmpty) {
+      throw Exception('Excel dosyası oluşturulamadı.');
+    }
+
+    return result;
+    }
   static const List<String> dayNames = [
     'pazartesi',
     'salı',
