@@ -1,6 +1,10 @@
+
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:excel/excel.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   runApp(const ProgramDagitimApp());
@@ -34,6 +38,18 @@ class TeacherInfo {
     required this.name,
     required this.lessonCount,
   });
+
+  Map<String, dynamic> toJson() => {
+        'name': name,
+        'lessonCount': lessonCount,
+      };
+
+  factory TeacherInfo.fromJson(Map<String, dynamic> json) {
+    return TeacherInfo(
+      name: json['name'] as String,
+      lessonCount: json['lessonCount'] as int,
+    );
+  }
 }
 
 class ExcelReadResult {
@@ -54,11 +70,79 @@ class HomePage extends StatefulWidget {
 }
 
 class _HomePageState extends State<HomePage> {
+  static const String teachersKey = 'saved_teachers';
+  static const String fileNameKey = 'saved_file_name';
+  static const String warningsKey = 'saved_warnings';
+
   String? selectedFileName;
   List<TeacherInfo> teachers = [];
   List<String> warnings = [];
+
   bool isLoading = false;
+  bool isRestoring = true;
   String? errorMessage;
+
+  @override
+  void initState() {
+    super.initState();
+    loadSavedData();
+  }
+
+  Future<void> loadSavedData() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+
+      final savedTeachers = prefs.getString(teachersKey);
+      final savedFileName = prefs.getString(fileNameKey);
+      final savedWarnings = prefs.getStringList(warningsKey);
+
+      List<TeacherInfo> loadedTeachers = [];
+
+      if (savedTeachers != null) {
+        final decoded = jsonDecode(savedTeachers) as List;
+
+        loadedTeachers = decoded
+            .map(
+              (item) => TeacherInfo.fromJson(
+                Map<String, dynamic>.from(item),
+              ),
+            )
+            .toList();
+      }
+
+      if (!mounted) return;
+
+      setState(() {
+        teachers = loadedTeachers;
+        selectedFileName = savedFileName;
+        warnings = savedWarnings ?? [];
+        isRestoring = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        isRestoring = false;
+        errorMessage = 'Kayıtlı bilgiler yüklenemedi: $e';
+      });
+    }
+  }
+
+  Future<void> saveData(
+    List<TeacherInfo> newTeachers,
+    String fileName,
+    List<String> newWarnings,
+  ) async {
+    final prefs = await SharedPreferences.getInstance();
+
+    final encodedTeachers = jsonEncode(
+      newTeachers.map((teacher) => teacher.toJson()).toList(),
+    );
+
+    await prefs.setString(teachersKey, encodedTeachers);
+    await prefs.setString(fileNameKey, fileName);
+    await prefs.setStringList(warningsKey, newWarnings);
+  }
 
   Future<void> selectExcelFile() async {
     try {
@@ -82,9 +166,6 @@ class _HomePageState extends State<HomePage> {
 
       setState(() {
         isLoading = true;
-        selectedFileName = file.name;
-        teachers = [];
-        warnings = [];
         errorMessage = null;
       });
 
@@ -93,25 +174,39 @@ class _HomePageState extends State<HomePage> {
         () => TimetableReader.parse(bytes),
       );
 
+      if (parsed.teachers.isEmpty) {
+        throw Exception(
+          'Excel dosyasında öğretmen programı bulunamadı.',
+        );
+      }
+
+      await saveData(
+        parsed.teachers,
+        file.name,
+        parsed.warnings,
+      );
+
       if (!mounted) return;
 
       setState(() {
         teachers = parsed.teachers;
+        selectedFileName = file.name;
         warnings = parsed.warnings;
         isLoading = false;
-
-        if (teachers.isEmpty) {
-          errorMessage =
-              'Excel dosyasında öğretmen programı bulunamadı. '
-              'Dosyanın yapısını kontrol etmeliyiz.';
-        }
+        errorMessage = null;
       });
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Öğretmen listesi telefona kaydedildi.'),
+        ),
+      );
     } catch (e) {
       if (!mounted) return;
 
       setState(() {
         isLoading = false;
-        errorMessage = 'Excel dosyası okunamadı: $e';
+        errorMessage = 'İşlem tamamlanamadı: $e';
       });
     }
   }
@@ -128,210 +223,238 @@ class _HomePageState extends State<HomePage> {
         backgroundColor: Colors.white,
       ),
       body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(18),
-          children: [
-            Container(
-              padding: const EdgeInsets.all(22),
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [
-                    Color(0xFF087EBC),
-                    Color(0xFF35A9D6),
-                  ],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
-                borderRadius: BorderRadius.circular(22),
-              ),
-              child: const Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(
-                    Icons.school_rounded,
-                    color: Colors.white,
-                    size: 38,
-                  ),
-                  SizedBox(height: 14),
-                  Text(
-                    'Öğretmen Programı Dağıtımı',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 21,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  SizedBox(height: 7),
-                  Text(
-                    'Okulun ana ders programını yükleyin. '
-                    'Öğretmenlerin programlarını ayrı ayrı hazırlayalım.',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 14,
-                      height: 1.4,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 22),
-            Card(
-              color: Colors.white,
-              elevation: 0,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(18),
-                side: const BorderSide(color: Color(0xFFE1EAF1)),
-              ),
-              child: Padding(
+        child: isRestoring
+            ? const Center(
+                child: CircularProgressIndicator(),
+              )
+            : ListView(
                 padding: const EdgeInsets.all(18),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      '1. Ana Excel Programını Yükle',
-                      style: TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.bold,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(22),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [
+                          Color(0xFF087EBC),
+                          Color(0xFF35A9D6),
+                        ],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
                       ),
+                      borderRadius: BorderRadius.circular(22),
                     ),
-                    const SizedBox(height: 8),
-                    const Text(
-                      'Okulun bütün öğretmenlerini içeren .xlsx dosyasını seçin.',
-                      style: TextStyle(color: Colors.black54),
-                    ),
-                    const SizedBox(height: 16),
-                    SizedBox(
-                      width: double.infinity,
-                      child: FilledButton.icon(
-                        onPressed: isLoading ? null : selectExcelFile,
-                        icon: const Icon(Icons.upload_file),
-                        label: const Text('Excel Dosyası Seç'),
-                      ),
-                    ),
-                    if (selectedFileName != null) ...[
-                      const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          const Icon(
-                            Icons.description,
-                            color: Color(0xFF087EBC),
+                    child: const Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(
+                          Icons.school_rounded,
+                          color: Colors.white,
+                          size: 38,
+                        ),
+                        SizedBox(height: 14),
+                        Text(
+                          'Öğretmen Programı Dağıtımı',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 21,
+                            fontWeight: FontWeight.bold,
                           ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              selectedFileName!,
+                        ),
+                        SizedBox(height: 7),
+                        Text(
+                          'Okulun ana ders programını yükleyin. '
+                          'Öğretmenlerin programlarını ayrı ayrı hazırlayalım.',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 14,
+                            height: 1.4,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 22),
+                  Card(
+                    color: Colors.white,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(18),
+                      side: const BorderSide(
+                        color: Color(0xFFE1EAF1),
+                      ),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.all(18),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            '1. Ana Excel Programını Yükle',
+                            style: TextStyle(
+                              fontSize: 17,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          const Text(
+                            'Okulun bütün öğretmenlerini içeren .xlsx dosyasını seçin.',
+                            style: TextStyle(color: Colors.black54),
+                          ),
+                          const SizedBox(height: 16),
+                          SizedBox(
+                            width: double.infinity,
+                            child: FilledButton.icon(
+                              onPressed:
+                                  isLoading ? null : selectExcelFile,
+                              icon: const Icon(Icons.upload_file),
+                              label: const Text('Excel Dosyası Seç'),
+                            ),
+                          ),
+                          if (selectedFileName != null) ...[
+                            const SizedBox(height: 12),
+                            Row(
+                              children: [
+                                const Icon(
+                                  Icons.description,
+                                  color: Color(0xFF087EBC),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    selectedFileName!,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                          if (teachers.isNotEmpty) ...[
+                            const SizedBox(height: 10),
+                            const Row(
+                              children: [
+                                Icon(
+                                  Icons.cloud_done,
+                                  color: Colors.green,
+                                  size: 18,
+                                ),
+                                SizedBox(width: 6),
+                                Text(
+                                  'Kayıtlı program telefonda saklanıyor.',
+                                  style: TextStyle(
+                                    color: Colors.green,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                          if (isLoading) ...[
+                            const SizedBox(height: 18),
+                            const LinearProgressIndicator(),
+                            const SizedBox(height: 8),
+                            const Text('Excel dosyası okunuyor...'),
+                          ],
+                          if (errorMessage != null) ...[
+                            const SizedBox(height: 14),
+                            Text(
+                              errorMessage!,
                               style: const TextStyle(
+                                color: Colors.red,
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
-                          ),
+                          ],
                         ],
                       ),
-                    ],
-                    if (isLoading) ...[
-                      const SizedBox(height: 18),
-                      const LinearProgressIndicator(),
-                      const SizedBox(height: 8),
-                      const Text('Excel dosyası okunuyor...'),
-                    ],
-                    if (errorMessage != null) ...[
-                      const SizedBox(height: 14),
-                      Text(
-                        errorMessage!,
-                        style: const TextStyle(
-                          color: Colors.red,
-                          fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  if (teachers.isNotEmpty) ...[
+                    const SizedBox(height: 22),
+                    Row(
+                      children: [
+                        const Expanded(
+                          child: Text(
+                            'Bulunan Öğretmenler',
+                            style: TextStyle(
+                              fontSize: 19,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
                         ),
-                      ),
-                    ],
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 7,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFDDF3FF),
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Text(
+                            '${teachers.length} öğretmen',
+                            style: const TextStyle(
+                              color: Color(0xFF087EBC),
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    ...teachers.asMap().entries.map((entry) {
+                      final index = entry.key;
+                      final teacher = entry.value;
+
+                      return Card(
+                        color: Colors.white,
+                        elevation: 0,
+                        margin: const EdgeInsets.only(bottom: 8),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(13),
+                          side: const BorderSide(
+                            color: Color(0xFFE1EAF1),
+                          ),
+                        ),
+                        child: ListTile(
+                          leading: CircleAvatar(
+                            backgroundColor: const Color(0xFFDDF3FF),
+                            child: Text(
+                              '${index + 1}',
+                              style: const TextStyle(
+                                color: Color(0xFF087EBC),
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                          title: Text(
+                            teacher.name,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          trailing: Text(
+                            '${teacher.lessonCount} ders',
+                            style: const TextStyle(
+                              color: Color(0xFF087EBC),
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                      );
+                    }),
                   ],
-                ),
-              ),
-            ),
-            if (teachers.isNotEmpty) ...[
-              const SizedBox(height: 22),
-              Row(
-                children: [
-                  const Expanded(
-                    child: Text(
-                      'Bulunan Öğretmenler',
-                      style: TextStyle(
-                        fontSize: 19,
-                        fontWeight: FontWeight.bold,
-                      ),
+                  if (warnings.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    Text(
+                      '${warnings.length} uyarı bulundu.',
+                      style: const TextStyle(color: Colors.orange),
                     ),
-                  ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 7,
-                    ),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFDDF3FF),
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Text(
-                      '${teachers.length} öğretmen',
-                      style: const TextStyle(
-                        color: Color(0xFF087EBC),
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
+                  ],
                 ],
               ),
-              const SizedBox(height: 10),
-              ...teachers.asMap().entries.map((entry) {
-                final index = entry.key;
-                final teacher = entry.value;
-
-                return Card(
-                  color: Colors.white,
-                  elevation: 0,
-                  margin: const EdgeInsets.only(bottom: 8),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(13),
-                    side: const BorderSide(
-                      color: Color(0xFFE1EAF1),
-                    ),
-                  ),
-                  child: ListTile(
-                    leading: CircleAvatar(
-                      backgroundColor: const Color(0xFFDDF3FF),
-                      child: Text(
-                        '${index + 1}',
-                        style: const TextStyle(
-                          color: Color(0xFF087EBC),
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ),
-                    title: Text(
-                      teacher.name,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    trailing: Text(
-                      '${teacher.lessonCount} ders',
-                      style: const TextStyle(
-                        color: Color(0xFF087EBC),
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                );
-              }),
-            ],
-            if (warnings.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              Text(
-                '${warnings.length} uyarı bulundu.',
-                style: const TextStyle(color: Colors.orange),
-              ),
-            ],
-          ],
-        ),
       ),
     );
   }
