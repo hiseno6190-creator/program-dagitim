@@ -1,5 +1,7 @@
+
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:excel/excel.dart';
 
 void main() {
   runApp(const ProgramDagitimApp());
@@ -10,27 +12,39 @@ class ProgramDagitimApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const blue = Color(0xFF1769AA);
-
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       title: 'Program Dağıtım',
       theme: ThemeData(
         useMaterial3: true,
         colorScheme: ColorScheme.fromSeed(
-          seedColor: blue,
-          brightness: Brightness.light,
+          seedColor: const Color(0xFF087EBC),
         ),
-        scaffoldBackgroundColor: const Color(0xFFF3F7FC),
-        appBarTheme: const AppBarTheme(
-          backgroundColor: blue,
-          foregroundColor: Colors.white,
-          centerTitle: false,
-        ),
+        scaffoldBackgroundColor: const Color(0xFFF3F7FB),
       ),
       home: const HomePage(),
     );
   }
+}
+
+class TeacherInfo {
+  final String name;
+  final int lessonCount;
+
+  const TeacherInfo({
+    required this.name,
+    required this.lessonCount,
+  });
+}
+
+class ExcelReadResult {
+  final List<TeacherInfo> teachers;
+  final List<String> warnings;
+
+  const ExcelReadResult({
+    required this.teachers,
+    required this.warnings,
+  });
 }
 
 class HomePage extends StatefulWidget {
@@ -42,261 +56,257 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   String? selectedFileName;
-  bool isPicking = false;
+  List<TeacherInfo> teachers = [];
+  List<String> warnings = [];
+  bool isLoading = false;
+  String? errorMessage;
 
   Future<void> selectExcelFile() async {
-    setState(() => isPicking = true);
-
     try {
       final result = await FilePicker.platform.pickFiles(
         type: FileType.custom,
-        allowedExtensions: ['xlsx', 'xls'],
+        allowedExtensions: ['xlsx'],
         withData: true,
       );
 
+      if (result == null || result.files.isEmpty) return;
+
+      final file = result.files.first;
+      final bytes = file.bytes;
+
+      if (bytes == null || bytes.isEmpty) {
+        setState(() {
+          errorMessage = 'Dosya içeriği okunamadı.';
+        });
+        return;
+      }
+
+      setState(() {
+        isLoading = true;
+        selectedFileName = file.name;
+        teachers = [];
+        warnings = [];
+        errorMessage = null;
+      });
+
+      final parsed = await Future<ExcelReadResult>.delayed(
+        const Duration(milliseconds: 100),
+        () => TimetableReader.parse(bytes),
+      );
+
       if (!mounted) return;
 
-      if (result != null && result.files.isNotEmpty) {
-        setState(() {
-          selectedFileName = result.files.single.name;
-        });
+      setState(() {
+        teachers = parsed.teachers;
+        warnings = parsed.warnings;
+        isLoading = false;
 
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Excel dosyası seçildi.'),
-          ),
-        );
-      }
+        if (teachers.isEmpty) {
+          errorMessage =
+              'Excel dosyasında öğretmen programı bulunamadı. '
+              'Dosyanın yapısını kontrol etmeliyiz.';
+        }
+      });
     } catch (e) {
       if (!mounted) return;
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Dosya seçilemedi: $e'),
-        ),
-      );
-    } finally {
-      if (mounted) {
-        setState(() => isPicking = false);
-      }
+      setState(() {
+        isLoading = false;
+        errorMessage = 'Excel dosyası okunamadı: $e';
+      });
     }
   }
+}
 
-  Widget buildStep(
-    IconData icon,
-    String title,
-    String description,
-    int number,
-  ) {
-    return Card(
-      elevation: 0,
-      color: Colors.white,
-      margin: const EdgeInsets.only(bottom: 12),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Row(
-          children: [
-            CircleAvatar(
-              radius: 23,
-              backgroundColor: const Color(0xFFE4F1FF),
-              child: Icon(icon, color: const Color(0xFF1769AA)),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '$number. $title',
-                    style: const TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 15,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    description,
-                    style: TextStyle(
-                      color: Colors.grey.shade600,
-                      fontSize: 13,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
+class TimetableReader {
+  static const List<String> dayNames = [
+    'pazartesi',
+    'salı',
+    'sali',
+    'çarşamba',
+    'carsamba',
+    'perşembe',
+    'persembe',
+    'cuma',
+  ];
+
+  static String cellText(Data? cell) {
+    if (cell == null || cell.value == null) return '';
+    return cell.value.toString().trim();
+  }
+
+  static String normalize(String value) {
+    return value
+        .toLowerCase()
+        .replaceAll('İ', 'i')
+        .replaceAll('ı', 'i')
+        .replaceAll('ş', 's')
+        .replaceAll('ğ', 'g')
+        .replaceAll('ü', 'u')
+        .replaceAll('ö', 'o')
+        .replaceAll('ç', 'c')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+  }
+
+  static bool isTeacherStart(List<Data?> row) {
+    if (row.isEmpty) return false;
+    final first = normalize(cellText(row[0]));
+    return first == 't.c.' ||
+        first == 't.c' ||
+        first.startsWith('t.c.');
+  }
+
+  static bool isDay(String value) {
+    final text = normalize(value);
+    return dayNames.any((day) => text.startsWith(day));
+  }
+
+  static ExcelReadResult parse(List<int> bytes) {
+    final workbook = Excel.decodeBytes(bytes);
+    final teachers = <TeacherInfo>[];
+    final warnings = <String>[];
+    final seenNames = <String>{};
+
+    for (final sheetName in workbook.tables.keys) {
+      final sheet = workbook.tables[sheetName];
+      if (sheet == null) continue;
+
+      final rows = sheet.rows;
+      final starts = <int>[];
+
+      for (int i = 0; i < rows.length; i++) {
+        if (isTeacherStart(rows[i])) {
+          starts.add(i);
+        }
+      }
+
+      for (int s = 0; s < starts.length; s++) {
+        final start = starts[s];
+        final end = s + 1 < starts.length
+            ? starts[s + 1]
+            : rows.length;
+
+        final name = findTeacherName(rows, start, end);
+
+        if (name.isEmpty) {
+          warnings.add(
+            '$sheetName sayfasında ${start + 1}. satırdaki öğretmen adı bulunamadı.',
+          );
+          continue;
+        }
+
+        final normalizedName = normalize(name);
+
+        if (seenNames.contains(normalizedName)) {
+          continue;
+        }
+
+        final lessonCount = countLessons(rows, start, end);
+
+        teachers.add(
+          TeacherInfo(
+            name: name,
+            lessonCount: lessonCount,
+          ),
+        );
+
+        seenNames.add(normalizedName);
+      }
+    }
+
+    teachers.sort(
+      (a, b) => a.name.toLowerCase().compareTo(
+            b.name.toLowerCase(),
+          ),
+    );
+
+    return ExcelReadResult(
+      teachers: teachers,
+      warnings: warnings,
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text(
-          'Program Dağıtım',
-          style: TextStyle(fontWeight: FontWeight.bold),
-        ),
-      ),
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(18),
-          children: [
-            Container(
-              padding: const EdgeInsets.all(22),
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [
-                    Color(0xFF1769AA),
-                    Color(0xFF42A5F5),
-                  ],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
-                borderRadius: BorderRadius.circular(22),
-              ),
-              child: const Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(
-                    Icons.school_rounded,
-                    color: Colors.white,
-                    size: 42,
-                  ),
-                  SizedBox(height: 16),
-                  Text(
-                    'Öğretmen programlarını kolayca dağıtın.',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 21,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  SizedBox(height: 8),
-                  Text(
-                    'Ana Excel programından her öğretmene özel dosyalar hazırlayın.',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 14,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 24),
-            const Text(
-              'Ana Program',
-              style: TextStyle(
-                fontSize: 19,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(height: 10),
-            Card(
-              elevation: 0,
-              color: Colors.white,
-              child: Padding(
-                padding: const EdgeInsets.all(18),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Row(
-                      children: [
-                        Icon(
-                          Icons.file_present_rounded,
-                          color: Color(0xFF1769AA),
-                          size: 28,
-                        ),
-                        SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            'Excel dosyasını yükleyin',
-                            style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 16,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    Text(
-                      selectedFileName ?? 'Henüz dosya seçilmedi.',
-                      style: TextStyle(
-                        color: Colors.grey.shade700,
-                        fontSize: 13,
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    SizedBox(
-                      width: double.infinity,
-                      child: FilledButton.icon(
-                        onPressed: isPicking ? null : selectExcelFile,
-                        icon: isPicking
-                            ? const SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              )
-                            : const Icon(Icons.upload_file_rounded),
-                        label: Text(
-                          isPicking ? 'Dosya açılıyor...' : 'Excel Dosyası Seç',
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 24),
-            const Text(
-              'İşlem Adımları',
-              style: TextStyle(
-                fontSize: 19,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(height: 12),
-            buildStep(
-              Icons.table_chart_rounded,
-              'Ana programı yükle',
-              'Okulun genel ders programını seçin.',
-              1,
-            ),
-            buildStep(
-              Icons.people_alt_rounded,
-              'Öğretmenleri eşleştir',
-              'Programdaki isimleri telefon rehberindeki kişilerle eşleştirin.',
-              2,
-            ),
-            buildStep(
-              Icons.description_rounded,
-              'Kişiye özel Excel dosyaları',
-              'Her öğretmen için ayrı bir program hazırlayın.',
-              3,
-            ),
-            buildStep(
-              Icons.send_rounded,
-              'WhatsApp ile paylaş',
-              'Hazırlanan dosyaları tek tek öğretmenlere gönderin.',
-              4,
-            ),
-            const SizedBox(height: 16),
-            Center(
-              child: Text(
-                'Program Dağıtım • İlk Sürüm',
-                style: TextStyle(
-                  color: Colors.grey.shade500,
-                  fontSize: 12,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
+  static String findTeacherName(
+    List<List<Data?>> rows,
+    int start,
+    int end,
+  ) {
+    // Bilinen Excel yapısında öğretmen adı başlangıç satırından
+    // 5 satır sonra C sütununda bulunur.
+    final expectedRow = start + 5;
+
+    if (expectedRow < end && expectedRow < rows.length) {
+      final row = rows[expectedRow];
+      if (row.length > 2) {
+        final value = cellText(row[2]);
+        if (isPlausibleName(value)) return value;
+      }
+    }
+
+    // Farklı yerleşimlerde adı C sütununda yakın satırlarda ara.
+    for (int i = start + 1; i < end && i <= start + 8; i++) {
+      if (i >= rows.length) break;
+      final row = rows[i];
+
+      if (row.length > 2) {
+        final value = cellText(row[2]);
+        if (isPlausibleName(value)) return value;
+      }
+    }
+
+    return '';
+  }
+
+  static bool isPlausibleName(String value) {
+    if (value.isEmpty) return false;
+
+    final normalized = normalize(value);
+
+    if (normalized == 't.c.' ||
+        normalized == 't.c' ||
+        normalized.contains('ogretmen') ||
+        normalized.contains('programi')) {
+      return false;
+    }
+
+    if (RegExp(r'^\d+$').hasMatch(value)) return false;
+
+    return value.length >= 4;
+  }
+
+  static int countLessons(
+    List<List<Data?>> rows,
+    int start,
+    int end,
+  ) {
+    int count = 0;
+
+    // Haftalık program günlerini bul.
+    // Her günün B-H sütunları 1-7. dersleri temsil eder.
+    for (int i = start; i < end && i < rows.length; i++) {
+      final row = rows[i];
+      if (row.isEmpty) continue;
+
+      if (!isDay(cellText(row[0]))) continue;
+
+      for (int col = 1; col <= 7 && col < row.length; col++) {
+        final value = cellText(row[col]);
+
+        if (value.isEmpty) continue;
+
+        final lines = value
+            .split(RegExp(r'[\r\n]+'))
+            .map((e) => e.trim())
+            .where((e) => e.isNotEmpty)
+            .toList();
+
+        if (lines.length >= 2) {
+          count++;
+        }
+      }
+    }
+
+    return count;
   }
 }
