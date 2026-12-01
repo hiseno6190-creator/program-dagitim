@@ -630,4 +630,58 @@ class TimetableReader {
 
       if (row.length > 2) {
         final value = cellText(row[2]);
-        if (isPlausibl
+        if (isPlausibleName(value)) return value;
+      }
+    }
+
+    return '';
+  }
+
+  static bool isPlausibleName(String value) {
+    if (value.isEmpty) return false;
+
+    final normalized = normalize(value);
+
+    if (normalized == 't.c.' ||
+        normalized == 't.c' ||
+        normalized.contains('ogretmen') ||
+        normalized.contains('programi')) {
+      return false;
+    }
+
+    if (RegExp(r'^\d+$').hasMatch(value)) return false;
+
+    return value.length >= 4;
+  }
+
+  static int countLessons(
+    List<List<Data?>> rows,
+    int start,
+    int end,
+  ) {
+    int count = 0;
+
+    for (int i = start; i < end && i < rows.length; i++) {
+      final row = rows[i];
+      if (row.isEmpty) continue;
+
+      if (!isDay(cellText(row[0]))) continue;
+
+      for (int col = 1; col <= 7 && col < row.length; col++) {
+        final value = cellText(row[col]);
+
+        if (value.isEmpty) continue;
+
+        final lines = value
+            .split(RegExp(r'[\r\n]+'))
+            .map((e) => e.trim())
+            .where((e) => e.isNotEmpty)
+            .toList();
+
+        if (lines.length >= 2) count++;
+      }
+    }
+
+    return count;
+  }
+}
