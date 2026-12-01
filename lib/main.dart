@@ -1,10 +1,11 @@
-
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:excel/excel.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:path_provider/path_provider.dart';
 
 void main() {
   runApp(const ProgramDagitimApp());
@@ -73,13 +74,18 @@ class _HomePageState extends State<HomePage> {
   static const String teachersKey = 'saved_teachers';
   static const String fileNameKey = 'saved_file_name';
   static const String warningsKey = 'saved_warnings';
+  static const String excelPathKey = 'saved_excel_path';
 
   String? selectedFileName;
+  String? savedExcelPath;
+
   List<TeacherInfo> teachers = [];
   List<String> warnings = [];
 
   bool isLoading = false;
   bool isRestoring = true;
+  bool sourceFileAvailable = false;
+
   String? errorMessage;
 
   @override
@@ -95,6 +101,7 @@ class _HomePageState extends State<HomePage> {
       final savedTeachers = prefs.getString(teachersKey);
       final savedFileName = prefs.getString(fileNameKey);
       final savedWarnings = prefs.getStringList(warningsKey);
+      final excelPath = prefs.getString(excelPathKey);
 
       List<TeacherInfo> loadedTeachers = [];
 
@@ -110,12 +117,20 @@ class _HomePageState extends State<HomePage> {
             .toList();
       }
 
+      bool fileExists = false;
+
+      if (excelPath != null) {
+        fileExists = await File(excelPath).exists();
+      }
+
       if (!mounted) return;
 
       setState(() {
         teachers = loadedTeachers;
         selectedFileName = savedFileName;
         warnings = savedWarnings ?? [];
+        savedExcelPath = excelPath;
+        sourceFileAvailable = fileExists;
         isRestoring = false;
       });
     } catch (e) {
@@ -132,7 +147,19 @@ class _HomePageState extends State<HomePage> {
     List<TeacherInfo> newTeachers,
     String fileName,
     List<String> newWarnings,
+    List<int> excelBytes,
   ) async {
+    final directory = await getApplicationDocumentsDirectory();
+
+    final excelFile = File(
+      '${directory.path}/ana_program.xlsx',
+    );
+
+    await excelFile.writeAsBytes(
+      excelBytes,
+      flush: true,
+    );
+
     final prefs = await SharedPreferences.getInstance();
 
     final encodedTeachers = jsonEncode(
@@ -142,6 +169,7 @@ class _HomePageState extends State<HomePage> {
     await prefs.setString(teachersKey, encodedTeachers);
     await prefs.setString(fileNameKey, fileName);
     await prefs.setStringList(warningsKey, newWarnings);
+    await prefs.setString(excelPathKey, excelFile.path);
   }
 
   Future<void> selectExcelFile() async {
@@ -184,6 +212,7 @@ class _HomePageState extends State<HomePage> {
         parsed.teachers,
         file.name,
         parsed.warnings,
+        bytes,
       );
 
       if (!mounted) return;
@@ -192,13 +221,16 @@ class _HomePageState extends State<HomePage> {
         teachers = parsed.teachers;
         selectedFileName = file.name;
         warnings = parsed.warnings;
+        sourceFileAvailable = true;
         isLoading = false;
         errorMessage = null;
       });
 
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Öğretmen listesi telefona kaydedildi.'),
+          content: Text(
+            'Öğretmen listesi ve ana Excel dosyası telefona kaydedildi.',
+          ),
         ),
       );
     } catch (e) {
@@ -332,20 +364,30 @@ class _HomePageState extends State<HomePage> {
                           ],
                           if (teachers.isNotEmpty) ...[
                             const SizedBox(height: 10),
-                            const Row(
+                            Row(
                               children: [
                                 Icon(
-                                  Icons.cloud_done,
-                                  color: Colors.green,
+                                  sourceFileAvailable
+                                      ? Icons.verified
+                                      : Icons.warning_amber_rounded,
+                                  color: sourceFileAvailable
+                                      ? Colors.green
+                                      : Colors.orange,
                                   size: 18,
                                 ),
-                                SizedBox(width: 6),
-                                Text(
-                                  'Kayıtlı program telefonda saklanıyor.',
-                                  style: TextStyle(
-                                    color: Colors.green,
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Text(
+                                    sourceFileAvailable
+                                        ? 'Öğretmen listesi ve ana Excel dosyası telefonda saklanıyor.'
+                                        : 'Öğretmen listesi kayıtlı; ana Excel dosyası bulunamadı.',
+                                    style: TextStyle(
+                                      color: sourceFileAvailable
+                                          ? Colors.green
+                                          : Colors.orange,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                    ),
                                   ),
                                 ),
                               ],
@@ -588,58 +630,4 @@ class TimetableReader {
 
       if (row.length > 2) {
         final value = cellText(row[2]);
-        if (isPlausibleName(value)) return value;
-      }
-    }
-
-    return '';
-  }
-
-  static bool isPlausibleName(String value) {
-    if (value.isEmpty) return false;
-
-    final normalized = normalize(value);
-
-    if (normalized == 't.c.' ||
-        normalized == 't.c' ||
-        normalized.contains('ogretmen') ||
-        normalized.contains('programi')) {
-      return false;
-    }
-
-    if (RegExp(r'^\d+$').hasMatch(value)) return false;
-
-    return value.length >= 4;
-  }
-
-  static int countLessons(
-    List<List<Data?>> rows,
-    int start,
-    int end,
-  ) {
-    int count = 0;
-
-    for (int i = start; i < end && i < rows.length; i++) {
-      final row = rows[i];
-      if (row.isEmpty) continue;
-
-      if (!isDay(cellText(row[0]))) continue;
-
-      for (int col = 1; col <= 7 && col < row.length; col++) {
-        final value = cellText(row[col]);
-
-        if (value.isEmpty) continue;
-
-        final lines = value
-            .split(RegExp(r'[\r\n]+'))
-            .map((e) => e.trim())
-            .where((e) => e.isNotEmpty)
-            .toList();
-
-        if (lines.length >= 2) count++;
-      }
-    }
-
-    return count;
-  }
-}
+        if (isPlausibl
