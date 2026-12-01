@@ -1,0 +1,45 @@
+name: Program Dagitim Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Android APK Olustur
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Depoyu indir
+        uses: actions/checkout@v4
+
+      - name: Flutter kur
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Android projesini hazirla
+        run: flutter create --platforms=android --org tr.k12.programdagitim .
+
+      - name: Paketleri yukle
+        run: flutter pub get
+
+      - name: Kodlari analiz et
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+
+      - name: APK olustur
+        run: flutter build apk --release
+
+      - name: APK dosyasini yayinla
+        uses: actions/upload-artifact@v4
+        with:
+          name: program-dagitim-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+          
