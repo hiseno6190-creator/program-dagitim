@@ -501,6 +501,9 @@ Future<void> shareTeacherProgram(TeacherInfo teacher) async {
                           ),
                         ),
                         child: ListTile(
+                          onTap: isLoading
+    ? null
+    : () => shareTeacherProgram(teacher),
                           leading: CircleAvatar(
                             backgroundColor: const Color(0xFFDDF3FF),
                             child: Text(
