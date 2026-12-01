@@ -264,7 +264,7 @@ Future<void> shareTeacherProgram(TeacherInfo teacher) async {
     );
 
     final outputFile = File(
-      '${directory.path}/$safeName_Ders_Programi.xlsx',
+      '${directory.path}/${safeName}_Ders_Programi.xlsx',
     );
 
     await outputFile.writeAsBytes(outputBytes, flush: true);
