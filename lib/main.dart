@@ -299,6 +299,17 @@ Future<void> shareTeacherProgram(TeacherInfo teacher) async {
 }
     Future<void> chooseContactForTeacher(TeacherInfo teacher) async {
     try {
+      final permission =
+    await FlutterContacts.permissions.request(PermissionType.read);
+
+if (permission != PermissionStatus.granted) {
+  ScaffoldMessenger.of(context).showSnackBar(
+    const SnackBar(
+      content: Text('Telefon rehberi izni verilmedi.'),
+    ),
+  );
+  return;
+}
       final Contact? picked =
           await FlutterContacts.native.showPicker(
         properties: {ContactProperty.phone},
