@@ -676,6 +676,16 @@ if (permission != PermissionStatus.granted) {
           ? null
           : () => chooseContactForTeacher(teacher),
     ),
+        IconButton(
+      icon: const Icon(
+        Icons.whatsapp,
+        color: Colors.green,
+      ),
+      tooltip: 'WhatsApp sohbetini aç',
+      onPressed: isLoading
+          ? null
+          : () => openTeacherWhatsApp(teacher),
+    ),
   ],
 ),
                         ),
