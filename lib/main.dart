@@ -258,6 +258,7 @@ if (savedMappings != null) {
       });
     }
   }
+
 Future<void> shareTeacherProgram(TeacherInfo teacher) async {
   try {
     if (savedExcelPath == null ||
@@ -273,6 +274,7 @@ Future<void> shareTeacherProgram(TeacherInfo teacher) async {
     );
 
     final directory = await getTemporaryDirectory();
+
     final safeName = teacher.name.replaceAll(
       RegExp(r'[\\/:*?"<>|]'),
       '_',
@@ -286,8 +288,15 @@ Future<void> shareTeacherProgram(TeacherInfo teacher) async {
 
     await SharePlus.instance.share(
       ShareParams(
-        files: [XFile(outputFile.path)],
+        files: [
+          XFile(
+            outputFile.path,
+            mimeType:
+                'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          ),
+        ],
         text: '${teacher.name} ders programı',
+        subject: '${teacher.name} - Ders Programı',
       ),
     );
   } catch (e) {
@@ -298,6 +307,7 @@ Future<void> shareTeacherProgram(TeacherInfo teacher) async {
     );
   }
 }
+
   Future<void> openTeacherWhatsApp(TeacherInfo teacher) async {
   try {
     final mapping =
