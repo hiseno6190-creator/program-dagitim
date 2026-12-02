@@ -262,6 +262,33 @@ if (savedMappings != null) {
 
 Future<void> shareTeacherProgram(TeacherInfo teacher) async {
   try {
+    final mapping =
+        contactMappings[teacher.name] as Map<String, dynamic>?;
+
+    if (mapping == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Önce bu öğretmeni rehberden eşleştirin.'),
+        ),
+      );
+      return;
+    }
+
+    String phone = (mapping['phone'] ?? '').toString();
+    phone = phone.replaceAll(RegExp(r'[^0-9]'), '');
+
+    if (phone.startsWith('0')) {
+      phone = phone.substring(1);
+    }
+
+    if (phone.length == 10) {
+      phone = '90$phone';
+    }
+
+    if (!phone.startsWith('90') || phone.length != 12) {
+      throw Exception('Telefon numarası geçerli değil.');
+    }
+
     if (savedExcelPath == null ||
         !await File(savedExcelPath!).exists()) {
       throw Exception('Ana Excel dosyası bulunamadı. Yeniden yükleyin.');
@@ -287,18 +314,15 @@ Future<void> shareTeacherProgram(TeacherInfo teacher) async {
 
     await outputFile.writeAsBytes(outputBytes, flush: true);
 
-    await SharePlus.instance.share(
-      ShareParams(
-        files: [
-          XFile(
-            outputFile.path,
-            mimeType:
-                'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-          ),
-        ],
-        text: '${teacher.name} ders programı',
-        subject: '${teacher.name} - Ders Programı',
-      ),
+    const channel = MethodChannel('program_dagitim/whatsapp_share');
+
+    await channel.invokeMethod<bool>(
+      'shareTeacherFile',
+      {
+        'filePath': outputFile.path,
+        'phone': phone,
+        'text': 'Merhaba ${teacher.name}, ders programınız ektedir. Bilginize sunarım.',
+      },
     );
   } catch (e) {
     if (!mounted) return;
