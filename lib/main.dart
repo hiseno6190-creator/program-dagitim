@@ -362,39 +362,17 @@ Future<void> shareTeacherProgram(TeacherInfo teacher) async {
       throw Exception('Telefon numarası geçerli değil.');
     }
 
-    if (savedExcelPath == null ||
-        !await File(savedExcelPath!).exists()) {
-      throw Exception('Ana Excel dosyası bulunamadı. Yeniden yükleyin.');
-    }
+    const message =
+        'Merhaba, yeni ders programınız ektedir.\n\n'
+        'Karadağ Ortaokulu Ders Programı uygulamasını kullanıyorsanız '
+        'lütfen bu Excel dosyasını açıp cihazınıza kaydedin. '
+        'Ardından uygulamaya yükleyerek güncel ders programınızı '
+        'kullanmaya başlayabilirsiniz.\n\n'
+        'İyi çalışmalar dileriz.';
 
-    final originalBytes = await File(savedExcelPath!).readAsBytes();
-
-    final outputBytes = TimetableReader.createTeacherWorkbook(
-      originalBytes,
-      teacher.name,
+    final uri = Uri.parse(
+      'https://wa.me/$phone?text=${Uri.encodeComponent(message)}',
     );
-
-    final safeName = teacher.name.replaceAll(
-      RegExp(r'[\\/:*?"<>|]'),
-      '_',
-    );
-
-    final savedPath = await FilePicker.platform.saveFile(
-      fileName: '${safeName}_Ders_Programi.xlsx',
-      type: FileType.custom,
-      allowedExtensions: ['xlsx'],
-      bytes: Uint8List.fromList(outputBytes),
-    );
-
-    if (savedPath == null) return;
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Öğretmen Excel dosyası kaydedildi.'),
-      ),
-    );
-
-    final uri = Uri.parse('https://wa.me/$phone');
 
     if (!await launchUrl(
       uri,
