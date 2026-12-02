@@ -678,7 +678,7 @@ if (permission != PermissionStatus.granted) {
     ),
         IconButton(
       icon: const Icon(
-        Icons.whatsapp,
+        Icons.chat_outlined,
         color: Colors.green,
       ),
       tooltip: 'WhatsApp sohbetini aç',
