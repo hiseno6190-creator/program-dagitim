@@ -299,51 +299,82 @@ Future<void> shareTeacherProgram(TeacherInfo teacher) async {
   }
 }
   Future<void> openTeacherWhatsApp(TeacherInfo teacher) async {
-  final mapping =
-      contactMappings[teacher.name] as Map<String, dynamic>?;
+  try {
+    final mapping =
+        contactMappings[teacher.name] as Map<String, dynamic>?;
 
-  if (mapping == null) {
+    if (mapping == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Önce bu öğretmeni rehberden eşleştirin.'),
+        ),
+      );
+      return;
+    }
+
+    String phone = (mapping['phone'] ?? '').toString();
+    phone = phone.replaceAll(RegExp(r'[^0-9]'), '');
+
+    if (phone.startsWith('0')) {
+      phone = phone.substring(1);
+    }
+
+    if (phone.length == 10) {
+      phone = '90$phone';
+    }
+
+    if (!phone.startsWith('90') || phone.length != 12) {
+      throw Exception('Telefon numarası geçerli değil.');
+    }
+
+    if (savedExcelPath == null ||
+        !await File(savedExcelPath!).exists()) {
+      throw Exception('Ana Excel dosyası bulunamadı. Yeniden yükleyin.');
+    }
+
+    final originalBytes = await File(savedExcelPath!).readAsBytes();
+
+    final outputBytes = TimetableReader.createTeacherWorkbook(
+      originalBytes,
+      teacher.name,
+    );
+
+    final safeName = teacher.name.replaceAll(
+      RegExp(r'[\\/:*?"<>|]'),
+      '_',
+    );
+
+    final savedPath = await FilePicker.platform.saveFile(
+      fileName: '${safeName}_Ders_Programi.xlsx',
+      type: FileType.custom,
+      allowedExtensions: ['xlsx'],
+      bytes: Uint8List.fromList(outputBytes),
+    );
+
+    if (savedPath == null) return;
+
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
-        content: Text('Önce bu öğretmeni rehberden eşleştirin.'),
+        content: Text('Öğretmen Excel dosyası kaydedildi.'),
       ),
     );
-    return;
-  }
 
-  String phone = (mapping['phone'] ?? '').toString();
-  phone = phone.replaceAll(RegExp(r'[^0-9]'), '');
+    final uri = Uri.parse('https://wa.me/$phone');
 
-  if (phone.startsWith('0')) {
-    phone = phone.substring(1);
-  }
+    if (!await launchUrl(
+      uri,
+      mode: LaunchMode.externalApplication,
+    )) {
+      throw Exception('WhatsApp açılamadı.');
+    }
+  } catch (e) {
+    if (!mounted) return;
 
-  if (phone.length == 10) {
-    phone = '90$phone';
-  }
-
-  if (!phone.startsWith('90') || phone.length != 12) {
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Telefon numarası geçerli görünmüyor.'),
-      ),
-    );
-    return;
-  }
-
-  final uri = Uri.parse('https://wa.me/$phone');
-
-  if (!await launchUrl(
-    uri,
-    mode: LaunchMode.externalApplication,
-  )) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('WhatsApp açılamadı.'),
-      ),
+      SnackBar(content: Text('İşlem yapılamadı: $e')),
     );
   }
-  }
+}
     Future<void> chooseContactForTeacher(TeacherInfo teacher) async {
     try {
       final permission =
