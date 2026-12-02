@@ -298,6 +298,52 @@ Future<void> shareTeacherProgram(TeacherInfo teacher) async {
     );
   }
 }
+  Future<void> openTeacherWhatsApp(TeacherInfo teacher) async {
+  final mapping =
+      contactMappings[teacher.name] as Map<String, dynamic>?;
+
+  if (mapping == null) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Önce bu öğretmeni rehberden eşleştirin.'),
+      ),
+    );
+    return;
+  }
+
+  String phone = (mapping['phone'] ?? '').toString();
+  phone = phone.replaceAll(RegExp(r'[^0-9]'), '');
+
+  if (phone.startsWith('0')) {
+    phone = phone.substring(1);
+  }
+
+  if (phone.length == 10) {
+    phone = '90$phone';
+  }
+
+  if (!phone.startsWith('90') || phone.length != 12) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Telefon numarası geçerli görünmüyor.'),
+      ),
+    );
+    return;
+  }
+
+  final uri = Uri.parse('https://wa.me/$phone');
+
+  if (!await launchUrl(
+    uri,
+    mode: LaunchMode.externalApplication,
+  )) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('WhatsApp açılamadı.'),
+      ),
+    );
+  }
+  }
     Future<void> chooseContactForTeacher(TeacherInfo teacher) async {
     try {
       final permission =
