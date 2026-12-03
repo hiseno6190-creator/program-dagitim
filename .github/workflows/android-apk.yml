@@ -103,7 +103,7 @@ jobs:
                                   )
 
                                   val intent = Intent(Intent.ACTION_SEND).apply {
-                                      type = "*/*"
+                                      type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                                       putExtra(Intent.EXTRA_STREAM, uri)
                                       putExtra(Intent.EXTRA_TEXT, message ?: "")
                                       putExtra("jid", "${phone}@s.whatsapp.net")
