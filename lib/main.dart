@@ -362,6 +362,31 @@ Future<void> shareTeacherProgram(TeacherInfo teacher) async {
       throw Exception('Telefon numarası geçerli değil.');
     }
 
+    if (savedExcelPath == null ||
+        !await File(savedExcelPath!).exists()) {
+      throw Exception('Ana Excel dosyası bulunamadı. Yeniden yükleyin.');
+    }
+
+    final originalBytes = await File(savedExcelPath!).readAsBytes();
+
+    final outputBytes = TimetableReader.createTeacherWorkbook(
+      originalBytes,
+      teacher.name,
+    );
+
+    final directory = await getTemporaryDirectory();
+
+    final safeName = teacher.name.replaceAll(
+      RegExp(r'[\\/:*?"<>|]'),
+      '_',
+    );
+
+    final outputFile = File(
+      '${directory.path}/${safeName}_Ders_Programi.xlsx',
+    );
+
+    await outputFile.writeAsBytes(outputBytes, flush: true);
+
     const message =
         'Merhaba, yeni ders programınız ektedir.\n\n'
         'Karadağ Ortaokulu Ders Programı uygulamasını kullanıyorsanız '
@@ -370,21 +395,21 @@ Future<void> shareTeacherProgram(TeacherInfo teacher) async {
         'kullanmaya başlayabilirsiniz.\n\n'
         'İyi çalışmalar dileriz.';
 
-    final uri = Uri.parse(
-      'https://wa.me/$phone?text=${Uri.encodeComponent(message)}',
-    );
+    const channel = MethodChannel('program_dagitim/whatsapp_share');
 
-    if (!await launchUrl(
-      uri,
-      mode: LaunchMode.externalApplication,
-    )) {
-      throw Exception('WhatsApp açılamadı.');
-    }
+    await channel.invokeMethod<bool>(
+      'shareTeacherFile',
+      {
+        'filePath': outputFile.path,
+        'phone': phone,
+        'text': message,
+      },
+    );
   } catch (e) {
     if (!mounted) return;
 
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('İşlem yapılamadı: $e')),
+      SnackBar(content: Text('Paylaşım hazırlanamadı: $e')),
     );
   }
 }
